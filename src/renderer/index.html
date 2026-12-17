@@ -321,6 +321,34 @@
       display:flex; gap:6px; align-items:flex-start; line-height:1.5;
     }
     .rule-do-label { color:#22c55e; font-weight:600; flex-shrink:0; }
+    .rule-copy-text { flex:1; min-width:0; overflow-wrap:anywhere; }
+    .rule-copy-btn {
+      margin-left:auto; flex-shrink:0; width:20px; height:18px;
+      display:inline-flex; align-items:center; justify-content:center;
+      border:1px solid transparent; border-radius:4px;
+      background:transparent; color:var(--text-muted);
+      cursor:pointer; opacity:0; padding:0; font-family:var(--font);
+      transition:opacity .15s, color .15s, background .15s, border-color .15s;
+    }
+    .rule-when:hover .rule-copy-btn,
+    .rule-do:hover .rule-copy-btn,
+    .rule-when:focus-within .rule-copy-btn,
+    .rule-do:focus-within .rule-copy-btn,
+    .rule-copy-btn:focus-visible,
+    .rule-copy-btn.copied {
+      opacity:1;
+    }
+    .rule-copy-btn:hover,
+    .rule-copy-btn:focus-visible {
+      color:var(--text); background:var(--surface2); border-color:var(--border-light);
+      outline:none;
+    }
+    .rule-copy-btn .copy-check { display:none; font-size:11px; line-height:1; }
+    .rule-copy-btn.copied {
+      color:var(--green); background:#0a1a10; border-color:#1a4020;
+    }
+    .rule-copy-btn.copied .copy-icon { display:none; }
+    .rule-copy-btn.copied .copy-check { display:inline; }
     .rule-card-footer {
       display:flex; align-items:center; gap:10px; padding-top:6px;
       border-top:1px solid var(--border);
@@ -1118,6 +1146,69 @@ function renderDots(acceptCount) {
   return html;
 }
 
+function renderRuleCopyButton(label) {
+  return `<button type="button" class="rule-copy-btn" title="${esc(label)}" aria-label="${esc(label)}" onclick="copyRuleText(this)">
+    <svg class="copy-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="5.5" y="4.5" width="8" height="9" rx="1.5"></rect>
+      <path d="M10.5 4.5V3a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v7A1.5 1.5 0 0 0 4 11.5h1.5"></path>
+    </svg>
+    <span class="copy-check" aria-hidden="true">✓</span>
+  </button>`;
+}
+
+const ruleCopyTimers = new WeakMap();
+
+function fallbackCopyText(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.pointerEvents = 'none';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch {
+    return false;
+  }
+}
+
+async function copyRuleText(btn) {
+  const row = btn.closest('.rule-when, .rule-do');
+  const textEl = row ? row.querySelector('.rule-copy-text') : null;
+  const text = textEl ? textEl.textContent : '';
+  if (!text) return;
+
+  let copied = false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch (err) {
+      console.warn('clipboard write failed, trying fallback', err);
+    }
+  }
+
+  if (!copied) {
+    copied = fallbackCopyText(text);
+  }
+
+  if (!copied) return;
+
+  const prevTimer = ruleCopyTimers.get(btn);
+  if (prevTimer) clearTimeout(prevTimer);
+
+  btn.classList.add('copied');
+  const timer = setTimeout(() => {
+    btn.classList.remove('copied');
+    ruleCopyTimers.delete(btn);
+  }, 1500);
+  ruleCopyTimers.set(btn, timer);
+}
+
 async function loadModel() {
   const list = document.getElementById('model-list');
   try {
@@ -1173,11 +1264,13 @@ async function loadModel() {
           <div class="rule-card-body">
             <div class="rule-when">
               <span class="rule-when-label">WHEN</span>
-              <span>${esc(r.condition)}</span>
+              <span class="rule-copy-text">${esc(r.condition)}</span>
+              ${renderRuleCopyButton('Copy condition')}
             </div>
             <div class="rule-do">
               <span class="rule-do-label">DO</span>
-              <span>${esc(r.action)}</span>
+              <span class="rule-copy-text">${esc(r.action)}</span>
+              ${renderRuleCopyButton('Copy action')}
             </div>
           </div>
           <div class="rule-card-footer">
